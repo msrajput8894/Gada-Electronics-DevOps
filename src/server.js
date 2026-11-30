@@ -1,5 +1,9 @@
 'use strict';
 
+const { startTracing, shutdownTracing } = require('./tracing');
+
+startTracing();
+
 const mongoose = require('mongoose');
 const config = require('./config');
 const { createApp } = require('./app');
@@ -21,8 +25,14 @@ async function main() {
   const shutdown = (signal) => {
     log('info', 'shutting down', { signal });
     server.close(async () => {
-      await mongoose.connection.close();
-      process.exit(0);
+      try {
+        await mongoose.connection.close();
+        await shutdownTracing();
+        process.exit(0);
+      } catch (err) {
+        log('error', 'shutdown failed', { signal, error: err.message });
+        process.exit(1);
+      }
     });
     setTimeout(() => process.exit(1), 10000).unref();
   };

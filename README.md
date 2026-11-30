@@ -59,6 +59,14 @@ Everything comes from environment variables, so the same build runs unchanged in
 | `ADMIN_EMAIL`, `ADMIN_PASSWORD` | `admin@gada.local`, `ChangeMe123!` (not in production) | used by `npm run seed` |
 | `PAYMENTS_ENABLED` | `false` | set to `true` to offer Razorpay alongside cash on delivery |
 | `RAZORPAY_KEY_ID`, `RAZORPAY_KEY_SECRET` | placeholders in `.env.example` | replace with Razorpay **Test Mode** credentials before enabling payments; never commit real credentials |
+| `OTEL_EXPORTER_OTLP_ENDPOINT` | unset | OTLP gRPC collector endpoint; tracing is disabled when unset |
+| `OTEL_SERVICE_NAME` | `gada-electronics` | service name attached to exported traces |
+
+## Distributed tracing
+
+When `OTEL_EXPORTER_OTLP_ENDPOINT` is set, the Node.js SDK starts before the app and MongoDB modules load. HTTP, Express, and MongoDB instrumentation then export request spans over OTLP gRPC. The Kubernetes deployment sends traces to the in-cluster OpenTelemetry Collector; local development remains unchanged unless an endpoint is configured.
+
+The SDK flushes pending spans during graceful shutdown. Trace collection is separate from the existing Prometheus metrics, and the SDK does not export a second set of metrics or logs.
 
 ## API
 
