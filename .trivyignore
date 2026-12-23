@@ -1,0 +1,4 @@
+# CVE-2026-126837: MongoDB Node.js driver SRV validation (driver 6.x, bundled in mongoose 8).
+# Not exploitable here: MONGO_URI uses plain mongodb:// (no mongodb+srv). The fix is driver 7.8.0,
+# which needs mongoose 9. Remove this entry when mongoose is upgraded; review by the date below.
+CVE-2026-126837 exp:2027-02-28

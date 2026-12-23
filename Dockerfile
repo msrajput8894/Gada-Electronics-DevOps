@@ -9,6 +9,7 @@ RUN npm ci --omit=dev
 
 # Stage 2: the image that actually runs. It contains no npm cache and no dev tools.
 FROM node:22-alpine AS runtime
+RUN apk upgrade --no-cache
 ARG APP_VERSION=dev
 ENV NODE_ENV=production \
     APP_VERSION=$APP_VERSION
