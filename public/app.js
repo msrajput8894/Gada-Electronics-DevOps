@@ -810,16 +810,15 @@ async function cancelMyOrder(id, filter) {
 const NEXT_STATUS = { placed: ['shipped', 'cancelled'], shipped: ['delivered'] };
 const ACTION_LABEL = { shipped: 'Mark shipped', delivered: 'Mark delivered', cancelled: 'Cancel order' };
 
-// Admin panel with two tabs. `ctx` carries where we are, so that after every action the same
-// tab, filter and search are redrawn together with a result message.
+// The admin center keeps its selected tab and business filters after each action.
 async function showAdmin(ctx = {}) {
-  const view = { tab: 'orders', filter: 'all', q: '', ...ctx };
-  panelLoading('Admin', true);
+  const view = { tab: 'operations', filter: 'all', q: '', ...ctx };
+  panelLoading('Admin Center', true);
   try {
     const tabs = el(
       'div',
       { class: 'tabs', role: 'tablist' },
-      ...[['orders', 'Orders'], ['products', 'Products']].map(([id, label]) =>
+      ...[['operations', 'Operations'], ['orders', 'Orders'], ['products', 'Products']].map(([id, label]) =>
         el(
           'button',
           {
@@ -833,13 +832,119 @@ async function showAdmin(ctx = {}) {
         )
       )
     );
-    const content = view.tab === 'orders' ? await adminOrders(view) : await adminProducts(view);
+    const content =
+      view.tab === 'orders'
+        ? await adminOrders(view)
+        : view.tab === 'products'
+          ? await adminProducts(view)
+          : await adminOperations();
     $('panel-body').replaceChildren(tabs, ...content);
-    openPanel('Admin', true);
+    openPanel('Admin Center', true);
     if (view.note) panelNotify(view.note.text, view.note.isError);
   } catch (err) {
     notify(err.message, true);
   }
+}
+
+async function adminOperations() {
+  const probe = async (path) => {
+    let response;
+    try {
+      response = await fetch(path, { headers: { Accept: 'application/json' }, cache: 'no-store' });
+    } catch {
+      throw new Error(`Could not reach ${path}.`);
+    }
+
+    let data;
+    try {
+      data = await response.json();
+    } catch {
+      throw new Error(`${path} returned an invalid response.`);
+    }
+    if (!response.ok) throw new Error(data.reason || `${path} returned HTTP ${response.status}.`);
+    return data;
+  };
+
+  const [health, readiness] = await Promise.allSettled([probe('/health'), probe('/ready')]);
+  const statusCard = (title, result, expected, successDetail) => {
+    const data = result.status === 'fulfilled' ? result.value : null;
+    const healthy = data?.status === expected;
+    const detail = healthy
+      ? successDetail(data)
+      : result.status === 'rejected'
+        ? result.reason.message
+        : `Unexpected response: ${data?.status || 'unknown'}`;
+    return el(
+      'article',
+      { class: 'ops-card ops-status-card' },
+      el('div', { class: 'ops-card-head' }, el('h3', {}, title), el('span', { class: healthy ? 'ops-state is-healthy' : 'ops-state is-unhealthy' }, healthy ? 'Healthy' : 'Unavailable')),
+      el('p', { class: 'ops-detail' }, detail)
+    );
+  };
+  const formatUptime = (seconds) => {
+    const total = Math.max(0, Number(seconds) || 0);
+    const hours = Math.floor(total / 3600);
+    const minutes = Math.floor((total % 3600) / 60);
+    return hours ? `${hours}h ${minutes}m` : `${minutes}m`;
+  };
+  const healthData = health.status === 'fulfilled' ? health.value : null;
+  const version = healthData?.version || 'Unavailable';
+  const build = /^[0-9a-f]{40}$/i.test(version) ? version.slice(0, 7) : version;
+  const link = (href, label) => el('a', { href, target: '_blank', rel: 'noopener noreferrer' }, label);
+  const toolCard = (title, description, command, links) =>
+    el(
+      'article',
+      { class: 'ops-card ops-tool-card' },
+      el('h3', {}, title),
+      el('p', {}, description),
+      el('pre', { class: 'ops-command' }, el('code', {}, command)),
+      el('div', { class: 'ops-links' }, ...links)
+    );
+
+  return [
+    el(
+      'div',
+      { class: 'ops-intro' },
+      el('div', {}, el('h3', {}, 'Operational overview'), el('p', {}, 'Read-only status and shortcuts. Use GitOps and the native tools for changes; this page never mutates cluster state.')),
+      el('button', { type: 'button', onclick: () => showAdmin({ tab: 'operations' }) }, 'Refresh')
+    ),
+    el(
+      'section',
+      { class: 'ops-grid', 'aria-label': 'Application health' },
+      statusCard('Application', health, 'ok', (data) => `Process responding · build ${build} · uptime ${formatUptime(data.uptimeSeconds)}`),
+      statusCard('Database readiness', readiness, 'ready', () => 'MongoDB connection is responding to readiness checks.')
+    ),
+    el('p', { class: 'ops-checked', 'aria-live': 'polite' }, `Checked ${new Date().toLocaleTimeString()}`),
+    el('h3', { class: 'ops-section-title' }, 'Monitoring & deployments'),
+    el(
+      'section',
+      { class: 'ops-grid', 'aria-label': 'Operations tools' },
+      toolCard(
+        'Grafana: metrics, logs & traces',
+        'Start the local tunnel, then open a dashboard or Explore. In Explore, select the Tempo datasource to search traces.',
+        'kubectl -n monitoring port-forward svc/monitoring-grafana 3000:80',
+        [
+          link('http://localhost:3000/d/gada-availability/gada-service-health', 'Service health'),
+          link('http://localhost:3000/d/gada-release-workloads/gada-releases-workloads', 'Releases & workloads'),
+          link('http://localhost:3000/d/gada-error-triage/gada-error-triage', 'Error triage'),
+          link('http://localhost:3000/explore', 'Explore traces'),
+        ]
+      ),
+      toolCard(
+        'Argo CD: sync & rollout status',
+        'Review application health and sync history. Promote changes through a reviewed configuration-repository pull request; the port-forward may prompt about its local certificate.',
+        'kubectl -n argocd port-forward svc/argocd-server 8080:443',
+        [link('https://localhost:8080', 'Open Argo CD'), link('https://github.com/msrajput8894/Gada-Electronics-Config', 'Configuration repository')]
+      ),
+      el(
+        'article',
+        { class: 'ops-card ops-tool-card' },
+        el('h3', {}, 'Incident triage'),
+        el('p', {}, 'The triage service is alert-driven and read-only; it posts evidence and a diagnosis to Slack. It has no browser console or cluster-mutation actions.'),
+        el('p', { class: 'ops-detail' }, 'Use the Slack triage card for incident context, then follow the Grafana and Argo CD links above to investigate.')
+      )
+    ),
+  ];
 }
 
 async function adminOrders(view) {
