@@ -20,3 +20,7 @@ coverage/
 
 # Ansible: generated, IPs change every apply
 ansible/inventory/hosts.ini
+
+# Local k3s launcher output can contain generated credentials and infrastructure details.
+/infra/envs/k3s/.gada-logs/
+/infra/envs/k3s/.gada/
